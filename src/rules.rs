@@ -445,6 +445,8 @@ pub fn rules() -> Vec<egg::Rewrite<Math, GlslAnalysis>> {
         // frac
         rewrite!("frac_add"; "(+ (/ ?a ?b) (/ ?c ?d))" => "(/ (+ (* ?a ?d) (* ?b ?c)) (* ?b ?d))" if (are_floats(["?a", "?b", "?c", "?d"]))),
         rewrite!("frac_mul"; "(* (/ ?a ?b) (/ ?c ?d))" => "(/ (* ?a ?c) (* ?b ?d))" if (are_floats(["?a", "?b", "?c", "?d"]))),
+        rewrite!("add_self_float"; "(+ ?a ?a)" => "(* 2.0 ?a)" if (are_floats(["?a"]))),
+        rewrite!("frac_sub_same_denominator"; "(- (/ ?a ?c) (/ ?b ?c))" => "(/ (- ?a ?b) ?c)" if (are_floats(["?a", "?b", "?c"]))),
 
         // shifts
         rewrite!("div_2_to_shift"; "(/ ?a ?n)" => "(>> ?a 1)" if (and(are_uints(["?a"]), is_int_uint_constant("?n", 2)))),
