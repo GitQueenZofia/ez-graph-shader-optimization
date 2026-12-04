@@ -502,7 +502,8 @@ impl Analysis<Math> for GlslAnalysis {
             // with `x * 0.0` left in the class of `0.0`, associativity
             // would build `(x * x) * 0.0`, `(x * x * x) * 0.0`, ...
             // a vector constant `vecN(...)` is not a leaf, so it is found by comparing
-            // canonical children
+            // canonical children; `matches` (same variant and arity) is checked first,
+            // so only `vecN` nodes are canonicalized
             let canonical = |egraph: &EGraph<Math, Self>, node: &Math| {
                 node.clone().map_children(|child| egraph.find(child))
             };
@@ -510,7 +511,11 @@ impl Analysis<Math> for GlslAnalysis {
             let nodes = std::mem::take(&mut egraph[id].nodes);
             let kept = nodes
                 .into_iter()
-                .filter(|node| node.is_leaf() || canonical(egraph, node) == constant_node)
+                .filter(|node| {
+                    node.is_leaf() ||
+                        (node.matches(&constant_node) &&
+                            canonical(egraph, node) == constant_node)
+                })
                 .collect();
             egraph[id].nodes = kept;
         }

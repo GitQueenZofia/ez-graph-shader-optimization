@@ -1,5 +1,5 @@
-// maps and sets
-use std::collections::{ HashMap, HashSet };
+// maps
+use std::collections::HashMap;
 
 // e-graphs
 use egg::{ EGraph, Id, Language, RecExpr };
@@ -298,6 +298,9 @@ struct TypeInference<'a> {
     /// types already inferred; `None` while an e-class is being inferred, so a cycle in the
     /// e-graph gives `None`
     cache: HashMap<Id, Option<TypeSpecifierNonArray>>,
+    /// array dimensions already inferred; `None` while an e-class is being inferred, so a cycle
+    /// in the e-graph gives `None`
+    dimensions_cache: HashMap<Id, Option<usize>>,
 }
 
 impl<'a> TypeInference<'a> {
@@ -306,7 +309,13 @@ impl<'a> TypeInference<'a> {
         variable_types: &'a HashMap<String, TypeSpecifierNonArray>,
         function_signatures: &'a HashMap<String, Vec<FunctionSignature>>
     ) -> Self {
-        TypeInference { nodes, variable_types, function_signatures, cache: HashMap::new() }
+        TypeInference {
+            nodes,
+            variable_types,
+            function_signatures,
+            cache: HashMap::new(),
+            dimensions_cache: HashMap::new(),
+        }
     }
 
     /// the nodes of `id`
@@ -354,25 +363,26 @@ impl<'a> TypeInference<'a> {
         result
     }
 
-    /// number of array dimensions of `id` (0 = not an array), `None` if unknown; `visiting` holds
-    /// the e-classes being looked at, so a cycle in the e-graph gives `None`
-    fn array_dimensions(&mut self, id: Id, visiting: &mut HashSet<Id>) -> Option<usize> {
+    /// number of array dimensions of `id` (0 = not an array), `None` if unknown; each e-class is
+    /// inferred once, a cycle in the e-graph gives `None`
+    fn array_dimensions(&mut self, id: Id) -> Option<usize> {
         let id = self.canonical(id);
-        if !visiting.insert(id) {
-            return None;
+        if let Some(known) = self.dimensions_cache.get(&id) {
+            return *known;
         }
+        self.dimensions_cache.insert(id, None);
 
         let dimensions = self
             .nodes(id)
             .iter()
-            .find_map(|node| self.node_array_dimensions(node, visiting));
+            .find_map(|node| self.node_array_dimensions(node));
 
-        visiting.remove(&id);
+        self.dimensions_cache.insert(id, dimensions);
         dimensions
     }
 
     /// array dimensions of one node
-    fn node_array_dimensions(&mut self, node: &Math, visiting: &mut HashSet<Id>) -> Option<usize> {
+    fn node_array_dimensions(&mut self, node: &Math) -> Option<usize> {
         match node {
             Math::Identifier(name) => get_array_dimensions(name),
             Math::FunCall(ids) => {
@@ -390,12 +400,12 @@ impl<'a> TypeInference<'a> {
             // indexing removes one dimension (a component or column of a non-array has none)
             Math::Index([base, _]) =>
                 self
-                    .array_dimensions(*base, visiting)
+                    .array_dimensions(*base)
                     .map(|dimensions| dimensions.saturating_sub(1)),
             // `c ? a : b`: known if both branches agree
             Math::Ternary([_, a, b]) => {
-                let dimensions = self.array_dimensions(*a, visiting)?;
-                (self.array_dimensions(*b, visiting)? == dimensions).then_some(dimensions)
+                let dimensions = self.array_dimensions(*a)?;
+                (self.array_dimensions(*b)? == dimensions).then_some(dimensions)
             }
             node => is_non_array(node).then_some(0),
         }
@@ -476,7 +486,7 @@ impl<'a> TypeInference<'a> {
                 // (`vec3`), because `VARIABLE_TYPES` doesn't store array dimensions
                 let base = self.type_of(*base_id)?;
                 // is the indexed value an array (0 = no, 1 = `a[4]`, 2 = `a[2][3]`, None = unknown)
-                match self.array_dimensions(*base_id, &mut HashSet::new()) {
+                match self.array_dimensions(*base_id) {
                     // not an array: `v[1]` of a `vec3` is a `float`, `m[1]` of a `mat3` a `vec3`
                     Some(0) => get_index_type(&base)?,
                     // an array: `arr[1]` of `vec3 arr[4]` is a `vec3`
@@ -533,7 +543,7 @@ impl<'a> TypeInference<'a> {
             let mut arguments = Vec::new();
             for &arg in args {
                 let arg_type = self.type_of(arg)?;
-                let arg_dimensions = self.array_dimensions(arg, &mut HashSet::new())?;
+                let arg_dimensions = self.array_dimensions(arg)?;
                 arguments.push((arg_type, arg_dimensions));
             }
             return resolve_overload(signatures, &arguments).map(|(return_type, _)| return_type);
@@ -656,6 +666,23 @@ pub(crate) fn infer_enode_type_egraph(
     egraph: &EGraph<Math, GlslAnalysis>,
     enode: &Math
 ) -> Option<TypeSpecifierNonArray> {
+    // constants have a known type, without the variable and function tables
+    match enode {
+        Math::FloatConstant(_) => {
+            return Some(TypeSpecifierNonArray::Float);
+        }
+        Math::IntConstant(_) => {
+            return Some(TypeSpecifierNonArray::Int);
+        }
+        Math::UIntConstant(_) => {
+            return Some(TypeSpecifierNonArray::UInt);
+        }
+        Math::BoolConstant(_) => {
+            return Some(TypeSpecifierNonArray::Bool);
+        }
+        _ => {}
+    }
+
     let variable_types = log_lock!("e-graph analysis", crate::VARIABLE_TYPES);
     let function_signatures = log_lock!("e-graph analysis", crate::FUNCTION_SIGNATURES);
     let mut inference = TypeInference::new(
@@ -704,7 +731,7 @@ pub(crate) fn get_array_dimensions_recexpr(expr: &RecExpr<Math>, id: Id) -> Opti
         Nodes::RecExpr(expr),
         &variable_types,
         &function_signatures
-    ).array_dimensions(id, &mut HashSet::new())
+    ).array_dimensions(id)
 }
 
 /// number of array dimensions of e-class `id` (0 = not an array), `None` if unknown
@@ -719,5 +746,5 @@ pub(crate) fn get_array_dimensions_egraph(
         Nodes::EGraph(egraph),
         &variable_types,
         &function_signatures
-    ).array_dimensions(id, &mut HashSet::new())
+    ).array_dimensions(id)
 }
