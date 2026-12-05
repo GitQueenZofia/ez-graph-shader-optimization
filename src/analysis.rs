@@ -339,6 +339,32 @@ fn fold_builtin_call(
         ("floor", [a]) => unary(a, f64::floor),
         ("ceil", [a]) => unary(a, f64::ceil),
         ("fract", [a]) => unary(a, |f| f - f.floor()),
+        // conversions of scalars, e.g. `float(i)` of an unrolled loop counter; only when the
+        // result is exact (ints above 2^24 lose bits in a float) or defined (`uint(-1.0)` is not)
+        ("float", [a]) =>
+            match get_const(a)? {
+                Constant::Float(f) => Some(Constant::Float(f)),
+                Constant::Int(i) => ((i as f32) as i32 == i).then_some(Constant::Float(i as f32)),
+                Constant::UInt(u) => ((u as f32) as u32 == u).then_some(Constant::Float(u as f32)),
+                _ => None,
+            }
+        ("int", [a]) =>
+            match get_const(a)? {
+                Constant::Float(f) => i32::try_from(f.trunc() as i64).ok().map(Constant::Int),
+                Constant::Int(i) => Some(Constant::Int(i)),
+                // GLSL keeps the bits
+                Constant::UInt(u) => Some(Constant::Int(u as i32)),
+                _ => None,
+            }
+        ("uint", [a]) =>
+            match get_const(a)? {
+                Constant::Float(f) if f >= 0.0 =>
+                    u32::try_from(f.trunc() as i64).ok().map(Constant::UInt),
+                // GLSL keeps the bits
+                Constant::Int(i) => Some(Constant::UInt(i as u32)),
+                Constant::UInt(u) => Some(Constant::UInt(u)),
+                _ => None,
+            }
         _ => None,
     }
 }
