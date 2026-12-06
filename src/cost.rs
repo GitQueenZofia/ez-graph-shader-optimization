@@ -105,7 +105,8 @@ fn builtin_call_cost(name: &str, components: Option<usize>) -> Option<f64> {
         "transpose" => SMALL,
 
         "dot" => float_dot(n),
-        "cross" => 6.0 * VECTOR_OP,
+        // 2 multiplies + 1 subtract per component
+        "cross" => 9.0 * VECTOR_OP,
         "length" => float_length(n),
         // subtract + length
         "distance" => n * VECTOR_OP + float_length(n),
@@ -223,13 +224,57 @@ pub(crate) fn call_cost<'a>(
     builtin_call_cost(name, components)
 }
 
-/// `operation_cost`, with integer `/` costing like `%`
+/// `operation_cost` per component of the widest operand (n * n for a matrix),
+/// with integer `/` costing like `%` and a matrix product computed with dot products
 pub(crate) fn typed_operation_cost<'a>(
     node: &Math,
     type_of: impl Fn(Id) -> Option<&'a glsl::syntax::TypeSpecifierNonArray>
 ) -> f64 {
+    use crate::glsl_helpers::get_component_count;
+    let types: Vec<_> = node.children().iter().filter_map(|id| type_of(*id)).collect();
+    let matrices = types
+        .iter()
+        .filter(|t| get_component_count(t).is_none() && cost_size(t).is_some())
+        .count();
+    let vectors = types
+        .iter()
+        .filter(|t| get_component_count(t).is_some_and(|c| c > 1))
+        .count();
+    // unknown type: assume vec3, as for the built-ins
+    let n = types.iter().filter_map(|t| cost_size(t)).max().unwrap_or(3) as f64;
+    let components = if matrices > 0 { n * n } else { n };
     match node {
-        Div([a, _]) | AssignDiv([a, _]) if is_integer_type(type_of(*a)) => DIV_REM,
+        Div([a, _]) | AssignDiv([a, _]) if is_integer_type(type_of(*a)) => DIV_REM * components,
+        // matrix * matrix: n * n dot products, matrix * vector: n dot products
+        Mult(_) | AssignMult(_) if matrices == 2 => n * n * float_dot(n),
+        Mult(_) | AssignMult(_) if matrices == 1 && vectors == 1 => n * float_dot(n),
+        | Add(_)
+        | Sub(_)
+        | Mult(_)
+        | Div(_)
+        | Mod(_)
+        | AssignAdd(_)
+        | AssignSub(_)
+        | AssignMult(_)
+        | AssignDiv(_)
+        | AssignMod(_)
+        | Inc(_)
+        | Dec(_)
+        | PostInc(_)
+        | PostDec(_)
+        | LShift(_)
+        | RShift(_)
+        | AssignLShift(_)
+        | AssignRShift(_)
+        | BitOr(_)
+        | BitXor(_)
+        | BitAnd(_)
+        | Complement(_)
+        | AssignAnd(_)
+        | AssignXor(_)
+        | AssignOr(_)
+        | Equal(_)
+        | NonEqual(_) => operation_cost(node) * components,
         _ => operation_cost(node),
     }
 }

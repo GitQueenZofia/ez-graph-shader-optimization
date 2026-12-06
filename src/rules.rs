@@ -286,6 +286,12 @@ fn are_floats<const N: usize>(
     vars_have_type(vars, |t| *t == syntax::TypeSpecifierNonArray::Float)
 }
 
+fn are_float_scalars_or_vectors<const N: usize>(
+    vars: [&'static str; N]
+) -> impl Fn(&mut EGraph<Math, GlslAnalysis>, Id, &Subst) -> bool {
+    vars_have_type(vars, |t| get_component_type(t) == Some(syntax::TypeSpecifierNonArray::Float))
+}
+
 fn are_ints_uints<const N: usize>(
     vars: [&'static str; N]
 ) -> impl Fn(&mut EGraph<Math, GlslAnalysis>, Id, &Subst) -> bool {
@@ -464,23 +470,24 @@ pub fn rules() -> Vec<egg::Rewrite<Math, GlslAnalysis>> {
         // pow
         rewrite!("pow_0"; "(call pow ?a 0)" => "1.0" if (are_floats(["?a"]))),
         rewrite!("pow_0_float"; "(call pow ?a 0.0)" => "1.0" if (are_floats(["?a"]))),
-        rewrite!("pow_1"; "(call pow ?a 1)" => "?a"),
-        rewrite!("pow_1_float"; "(call pow ?a 1.0)" => "?a"),
-        rewrite!("pow_2"; "(call pow ?a 2)" => "(* ?a ?a)"),
-        rewrite!("pow_3"; "(call pow ?a 3)" => "(* ?a (* ?a ?a))"),
-        rewrite!("pow_4"; "(call pow ?a 4)" => "(* ?a (* ?a (* ?a ?a)))"),
-        rewrite!("pow_5"; "(call pow ?a 5)" => "(* ?a (* ?a (* ?a (* ?a ?a))))"),
-        rewrite!("pow_6"; "(call pow ?a 6)" => "(* ?a (* ?a (* ?a (* ?a (* ?a ?a)))))"),
-        rewrite!("pow_7"; "(call pow ?a 7)" => "(* ?a (* ?a (* ?a (* ?a (* ?a (* ?a ?a))))))"),
-        rewrite!("pow_8"; "(call pow ?a 8)" => "(* ?a (* ?a (* ?a (* ?a (* ?a (* ?a (* ?a ?a)))))))"),
+        // pow of an int base is a float, while a product of ints is an int
+        rewrite!("pow_1"; "(call pow ?a 1)" => "?a" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_1_float"; "(call pow ?a 1.0)" => "?a" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_2"; "(call pow ?a 2)" => "(* ?a ?a)" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_3"; "(call pow ?a 3)" => "(* ?a (* ?a ?a))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_4"; "(call pow ?a 4)" => "(* ?a (* ?a (* ?a ?a)))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_5"; "(call pow ?a 5)" => "(* ?a (* ?a (* ?a (* ?a ?a))))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_6"; "(call pow ?a 6)" => "(* ?a (* ?a (* ?a (* ?a (* ?a ?a)))))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_7"; "(call pow ?a 7)" => "(* ?a (* ?a (* ?a (* ?a (* ?a (* ?a ?a))))))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_8"; "(call pow ?a 8)" => "(* ?a (* ?a (* ?a (* ?a (* ?a (* ?a (* ?a ?a)))))))" if (are_float_scalars_or_vectors(["?a"]))),
 
-        rewrite!("pow_2_float"; "(call pow ?a 2.0)" => "(* ?a ?a)"),
-        rewrite!("pow_3_float"; "(call pow ?a 3.0)" => "(* ?a (* ?a ?a))"),
-        rewrite!("pow_4_float"; "(call pow ?a 4.0)" => "(* ?a (* ?a (* ?a ?a)))"),
-        rewrite!("pow_5_float"; "(call pow ?a 5.0)" => "(* ?a (* ?a (* ?a (* ?a ?a))))"),
-        rewrite!("pow_6_float"; "(call pow ?a 6.0)" => "(* ?a (* ?a (* ?a (* ?a (* ?a ?a)))))"),
-        rewrite!("pow_7_float"; "(call pow ?a 7.0)" => "(* ?a (* ?a (* ?a (* ?a (* ?a (* ?a ?a))))))"),
-        rewrite!("pow_8_float"; "(call pow ?a 8.0)" => "(* ?a (* ?a (* ?a (* ?a (* ?a (* ?a (* ?a ?a)))))))"),
+        rewrite!("pow_2_float"; "(call pow ?a 2.0)" => "(* ?a ?a)" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_3_float"; "(call pow ?a 3.0)" => "(* ?a (* ?a ?a))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_4_float"; "(call pow ?a 4.0)" => "(* ?a (* ?a (* ?a ?a)))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_5_float"; "(call pow ?a 5.0)" => "(* ?a (* ?a (* ?a (* ?a ?a))))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_6_float"; "(call pow ?a 6.0)" => "(* ?a (* ?a (* ?a (* ?a (* ?a ?a)))))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_7_float"; "(call pow ?a 7.0)" => "(* ?a (* ?a (* ?a (* ?a (* ?a (* ?a ?a))))))" if (are_float_scalars_or_vectors(["?a"]))),
+        rewrite!("pow_8_float"; "(call pow ?a 8.0)" => "(* ?a (* ?a (* ?a (* ?a (* ?a (* ?a (* ?a ?a)))))))" if (are_float_scalars_or_vectors(["?a"]))),
 
         rewrite!(
             "small_sin";
